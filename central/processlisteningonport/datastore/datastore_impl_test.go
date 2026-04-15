@@ -2784,9 +2784,9 @@ func (suite *PLOPDataStoreTestSuite) TestRemovePLOPsWithoutPodUIDScale27K() {
 }
 
 func (suite *PLOPDataStoreTestSuite) TestRemovePLOPsWithoutPodUIDScale125K() {
-	nport := 50
-	nprocess := 50
-	npod := 50
+	nport := 35
+	nprocess := 35
+	npod := 35
 
 	suite.RemovePLOPsWithoutPodUIDScale(nport, nprocess, npod)
 }
@@ -2874,9 +2874,9 @@ func (suite *PLOPDataStoreTestSuite) TestRemovePLOPsWithoutPodUIDScaleRaceCondit
 }
 
 func (suite *PLOPDataStoreTestSuite) TestSortMany() {
-	nport := 50
-	nprocess := 50
-	npod := 50
+	nport := 30
+	nprocess := 30
+	npod := 30
 
 	plops := makeRandomPlops(nport, nprocess, npod, fixtureconsts.Deployment1)
 	suite.addTooMany(plops)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -92,6 +93,32 @@ func getIndicatorIdsForPlops(plops []*storage.ProcessListeningOnPortFromSensor) 
 	return indicatorIds
 }
 
+func getUniquePortsForPlops(plops []*storage.ProcessListeningOnPortFromSensor) []string {
+	seen := make(map[uint32]struct{})
+	ports := make([]string, 0)
+	for _, plop := range plops {
+		port := plop.GetPort()
+		if _, ok := seen[port]; !ok {
+			seen[port] = struct{}{}
+			ports = append(ports, strconv.FormatUint(uint64(port), 10))
+		}
+	}
+	return ports
+}
+
+func getUniqueProtocolsForPlops(plops []*storage.ProcessListeningOnPortFromSensor) []string {
+	seen := make(map[storage.L4Protocol]struct{})
+	protocols := make([]string, 0)
+	for _, plop := range plops {
+		proto := plop.GetProtocol()
+		if _, ok := seen[proto]; !ok {
+			seen[proto] = struct{}{}
+			protocols = append(protocols, proto.String())
+		}
+	}
+	return protocols
+}
+
 func processToNoSecretsString(process *storage.ProcessIndicatorUniqueKey) string {
 	if process == nil {
 		return ""
@@ -140,6 +167,8 @@ func (ds *datastoreImpl) AddProcessListeningOnPort(
 	normalizedPLOPs, completedInBatch := normalizePLOPs(portProcesses)
 	allPLOPs := append(normalizedPLOPs, completedInBatch...)
 	indicatorIds := getIndicatorIdsForPlops(allPLOPs)
+	ports := getUniquePortsForPlops(allPLOPs)
+	protocols := getUniqueProtocolsForPlops(allPLOPs)
 
 	// Errors are not handled, because we can still report information on the plop without a
 	// matching process in the process_indicator table.
@@ -155,7 +184,7 @@ func (ds *datastoreImpl) AddProcessListeningOnPort(
 		}
 	}
 
-	existingPLOPMap, err := ds.fetchExistingPLOPsMap(ctx, indicatorIds)
+	existingPLOPMap, err := ds.fetchExistingPLOPsMap(ctx, indicatorIds, ports, protocols)
 	if err != nil {
 		return err
 	}
@@ -328,12 +357,21 @@ func (ds *datastoreImpl) removePLOP(ctx context.Context, ids []string) error {
 func (ds *datastoreImpl) fetchExistingPLOPs(
 	ctx context.Context,
 	indicatorIds []string,
+	ports []string,
+	protocols []string,
 ) ([]*storage.ProcessListeningOnPortStorage, error) {
 
 	existingPlops := make([]*storage.ProcessListeningOnPortStorage, 0, len(indicatorIds))
 	for idsBatch := range slices.Chunk(indicatorIds, getBatchSize) {
-		batchExistingPLOPs, err := ds.storage.GetByQuery(ctx, search.NewQueryBuilder().
-			AddStrings(search.ProcessID, idsBatch...).ProtoQuery())
+		q := search.NewQueryBuilder().
+			AddStrings(search.ProcessID, idsBatch...)
+		if len(ports) > 0 {
+			q.AddStrings(search.Port, ports...)
+		}
+		if len(protocols) > 0 {
+			q.AddExactMatches(search.PortProtocol, protocols...)
+		}
+		batchExistingPLOPs, err := ds.storage.GetByQuery(ctx, q.ProtoQuery())
 		if err != nil {
 			return nil, err
 		}
@@ -344,17 +382,14 @@ func (ds *datastoreImpl) fetchExistingPLOPs(
 }
 
 // fetchExistingPLOPsMap: Query already existing PLOP objects belonging to the
-// specified process indicators.
-//
-// XXX: This function queries all PLOP, no matter if they are matching port +
-// protocol we've got or not. This means potentially dangerous corner cases
-// when one process listens to a huge number of ports. To address it we could
-// introduce filtering by port and protocol to the query, and even without
-// extra indices PostgreSQL will be able to do it relatively efficiently using
-// bitmap scan.
+// specified process indicators. The query filters by port and protocol in
+// addition to process indicator IDs, so that only PLOPs relevant to the
+// current batch are fetched.
 func (ds *datastoreImpl) fetchExistingPLOPsMap(
 	ctx context.Context,
 	indicatorIds []string,
+	ports []string,
+	protocols []string,
 ) (map[string]*storage.ProcessListeningOnPortStorage, error) {
 
 	var existingPLOPMap = map[string]*storage.ProcessListeningOnPortStorage{}
@@ -366,7 +401,7 @@ func (ds *datastoreImpl) fetchExistingPLOPsMap(
 	// If no corresponding processes found, we can't verify if the PLOP
 	// object is opening/closing an existing one. Collect existingPLOPMap
 	// only if there are some matching indicators.
-	existingPLOPs, err := ds.fetchExistingPLOPs(ctx, indicatorIds)
+	existingPLOPs, err := ds.fetchExistingPLOPs(ctx, indicatorIds, ports, protocols)
 	if err != nil {
 		return nil, err
 	}
