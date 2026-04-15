@@ -80,6 +80,15 @@ _EO_KUTTL_HELP_
     fi
     [[ $FAILED = 0 ]] || die "operator e2e tests failed"
 
+    # ROX-33929: Clear the namespace from the current kubeconfig context to
+    # prevent operator-sdk scorecard from inheriting the OpenShift CI namespace
+    # (e.g. "ci-op-XXXXXXXX") which does not exist on the test cluster.
+    # operator-sdk scorecard reads the namespace from the kubeconfig context,
+    # not just the NAMESPACE env var, so unsetting the env var alone is not
+    # sufficient (see ROX-12349).
+    info "Clearing kubeconfig context namespace for scorecard tests"
+    kubectl config set-context --current --namespace ""
+
     info "Executing Operator Bundle Scorecard tests"
     junit_wrap bundle-test-image \
                 "Run scorecard tests." \

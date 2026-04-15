@@ -1563,10 +1563,10 @@ operator_e2e_test_setup() {
     registry_ro_login "quay.io/rhacs-eng"
     export ROX_PRODUCT_BRANDING="RHACS_BRANDING"
 
-    # $NAMESPACE is set by OpenShift CI, but confuses `operator-sdk scorecard` which runs against
-    # a completely different cluster, where this namespace does not even exist.
-    # Note that even though unsetting the variable turns out not to be sufficient for `operator-sdk scorecard`
-    # (still gets the namespace from *somewhere*), we're keeping this here as it might affect other tools.
+    # $NAMESPACE is set by OpenShift CI, but confuses tools which run against a completely different
+    # cluster, where this namespace does not exist. Unsetting the env var helps most tools.
+    # For operator-sdk scorecard, the namespace is also read from the kubeconfig context, which is
+    # cleared separately in operator/tests/run.sh before running scorecard tests (ROX-33929).
     unset_namespace_env_var
 }
 
